@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>حجز ملعب كرة قدم</title>
+  <style>
+    :root{--card:#ffffffcc;--accent:#0b8a3a}
+    *{box-sizing:border-box;font-family:Segoe UI, Roboto, "Noto Sans Arabic", Tahoma, sans-serif}
+    body{margin:0;min-height:100vh;background-image:url('https://images.unsplash.com/photo-1502877338535-766e1452684a?q=80&w=1600&auto=format&fit=crop&ixlib=rb-4.0.3&s=89f3c1b3f9c1e8f2a8c7b1b6038a2a72');background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;padding:24px}
+    .overlay{backdrop-filter:blur(6px);background:linear-gradient(180deg, rgba(0,0,0,0.45), rgba(0,0,0,0.55));position:fixed;inset:0;z-index:-1}
+    .container{width:100%;max-width:980px;background:linear-gradient(180deg, rgba(255,255,255,0.9), rgba(255,255,255,0.85));border-radius:16px;padding:22px;box-shadow:0 10px 30px rgba(0,0,0,0.35)}
+    h1{margin:0 0 8px 0;color:#082; text-align:center}
+    p.lead{margin:0 0 18px 0;text-align:center;color:#064}
+    form{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;align-items:end}
+    label{display:block;font-size:13px;color:#0b3}
+    input,select,button{width:100%;padding:10px;border-radius:8px;border:1px solid #ccc;font-size:15px}
+    .full{grid-column:1/-1}
+    .results{margin-top:18px;display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+    .card{background:var(--card);padding:12px;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.08)}
+    .card h3{margin:0 0 6px 0}
+    .meta{font-size:13px;color:#333;margin-bottom:8px}
+    .actions{display:flex;gap:8px}
+    .btn{padding:8px 10px;border-radius:8px;border:none;cursor:pointer}
+    .btn-primary{background:var(--accent);color:white}
+    .btn-outline{background:transparent;border:1px solid #888}
+    .small{font-size:13px}
+    footer{margin-top:12px;text-align:center;color:#064;font-size:13px}
+    @media (max-width:720px){form{grid-template-columns:1fr} .results{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="overlay" aria-hidden="true"></div>
+  <div class="container" role="main">
+    <h1>حجز ملعب كرة قدم</h1>
+    <p class="lead">اختر التاريخ، الوقت، وموقعك — وسنُظهِر الملاعب المتاحة القريبة.</p>
+
+    <form id="searchForm">
+      <div>
+        <label for="date">التاريخ</label>
+        <input id="date" name="date" type="date" required />
+      </div>
+
+      <div>
+        <label for="time">الوقت (بداية الحجز)</label>
+        <input id="time" name="time" type="time" step="900" required />
+      </div>
+
+      <div class="full">
+        <label for="address">العنوان (أدخل مدينتك أو اضغط الحصول على الموقع)</label>
+        <div style="display:flex;gap:8px">
+          <input id="address" name="address" placeholder="مثال: القاهرة, مصر" />
+          <button type="button" class="btn btn-outline" id="geoBtn">استخدام موقعي</button>
+        </div>
+      </div>
+
+      <div>
+        <label for="duration">مدة الحجز (ساعات)</label>
+        <select id="duration" name="duration">
+          <option value="1">1</option>
+          <option value="1.5">1.5</option>
+          <option value="2" selected>2</option>
+        </select>
+      </div>
+
+      <div style="display:flex;gap:8px">
+        <button type="submit" class="btn btn-primary">ابحث عن ملاعب متاحة</button>
+        <button type="button" id="clearBtn" class="btn btn-outline">إعادة تعيين</button>
+      </div>
+    </form>
+
+    <div id="results" class="results" aria-live="polite" style="margin-top:18px"></div>
+
+    <footer>هذه صفحة عرض توضيحية للعملية — يمكن ربطها بباك-إند لحجز حقيقي.</footer>
+  </div>
+
+  <script>
+    // --- بيانات تجريبية للملاعب ---
+    const fields = [
+      {id:1,name:'ملعب النيل الرياضي',lat:30.0444,lon:31.2357,price:150,bookings:[]},
+      {id:2,name:'ستاد الزمالك الصغير',lat:30.0668,lon:31.2001,price:180,bookings:[{date:'2025-12-05',start:'18:00',end:'20:00'}]},
+      {id:3,name:'ملعب المعادي',lat:29.9723,lon:31.2768,price:120,bookings:[]},
+      {id:4,name:'أكاديمية الكرة',lat:30.0500,lon:31.2333,price:200,bookings:[{date:'2025-12-01',start:'16:00',end:'18:00'}]},
+    ];
+
+    // helper: حساب المسافة بين نقطتين (كم)
+    function haversine(lat1,lon1,lat2,lon2){
+      const toRad = v=>v*Math.PI/180;
+      const R = 6371;
+      const dLat = toRad(lat2-lat1);
+      const dLon = toRad(lon2-lon1);
+      const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+      const c = 2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+      return R*c;
+    }
+
+    const resultsEl = document.getElementById('results');
+    const form = document.getElementById('searchForm');
+    const geoBtn = document.getElementById('geoBtn');
+    const addressInput = document.getElementById('address');
+    const clearBtn = document.getElementById('clearBtn');
+
+    // موقع المستخدم (تُملأ إن سمح)
+    let userPos = null;
+
+    geoBtn.addEventListener('click',()=>{
+      if(!navigator.geolocation){alert('المتصفح لا يدعم الحصول على الموقع');return}
+      geoBtn.textContent='انتظار...';
+      navigator.geolocation.getCurrentPosition(pos=>{
+        userPos = {lat:pos.coords.latitude,lon:pos.coords.longitude};
+        addressInput.value = `(${userPos.lat.toFixed(3)}, ${userPos.lon.toFixed(3)})`;
+        geoBtn.textContent='تم';
+        setTimeout(()=>geoBtn.textContent='استخدام موقعي',900);
+      },err=>{alert('تعذر الحصول على الموقع: '+err.message);geoBtn.textContent='استخدام موقعي'});
+    });
+
+    clearBtn.addEventListener('click',()=>{form.reset();resultsEl.innerHTML='';userPos=null});
+
+    form.addEventListener('submit',e=>{
+      e.preventDefault();
+      const date = document.getElementById('date').value; if(!date){alert('اختر تاريخ');return}
+      const time = document.getElementById('time').value; if(!time){alert('اختر وقت');return}
+      const duration = parseFloat(document.getElementById('duration').value);
+      const address = addressInput.value.trim();
+
+      // وقت الانتهاء
+      function addHours(t,h){
+        const [hh,mm] = t.split(':').map(Number);
+        const dt = new Date(2000,0,1,hh,mm);
+        dt.setMinutes(dt.getMinutes() + h*60);
+        return dt.toTimeString().slice(0,5);
+      }
+      const endTime = addHours(time,duration);
+
+      // التصفية: هل متاح في هذا التاريخ والوقت؟
+      const available = fields.map(f=>{
+        // اذا وجد أي حجز يتقاطع => غير متاح
+        const conflict = f.bookings.some(b=>{
+          if(b.date !== date) return false;
+          return !(endTime <= b.start || time >= b.end);
+        });
+        // مسافة افتراضية (إن لم تتوفر إحداثيات المستخدم) -> 5-15 كم عشوائي
+        let dist = null;
+        if(userPos){dist = haversine(userPos.lat,userPos.lon,f.lat,f.lon);} else {dist = Math.round((2+Math.random()*8)*10)/10}
+        return {...f,available:!conflict,distance:dist};
+      })
+      .filter(f=>f.available)
+      .sort((a,b)=>a.distance - b.distance);
+
+      renderResults(available,date,time,endTime);
+    });
+
+    function renderResults(list,date,time,endTime){
+      resultsEl.innerHTML='';
+      if(list.length===0){resultsEl.innerHTML=`<div class="card full"><strong>لا توجد ملاعب متاحة في هذا التوقيت.</strong><div class="small">حاول تغيير التاريخ أو الوقت أو زيادة مدة البحث.</div></div>`;return}
+      list.forEach(f=>{
+        const card = document.createElement('article');card.className='card';
+        card.innerHTML = `
+          <h3>${f.name}</h3>
+          <div class="meta">المسافة تقريبية: ${f.distance.toFixed?f.distance.toFixed(1):f.distance} كم • السعر للساعة: ${f.price} ج.م</div>
+          <div class="small">متاح من ${time} حتى ${endTime}</div>
+          <div class="actions" style="margin-top:8px">
+            <button class="btn btn-primary" data-id="${f.id}">حجز الآن</button>
+            <button class="btn btn-outline" data-id="${f.id}" data-info>عرض التفاصيل</button>
+          </div>
+        `;
+        resultsEl.appendChild(card);
+      });
+
+      // أحداث أزرار الحجز
+      resultsEl.querySelectorAll('[data-id]').forEach(btn=>{
+        btn.addEventListener('click',ev=>{
+          const id = Number(ev.currentTarget.dataset.id);
+          if(ev.currentTarget.dataset.info!==undefined){
+            const f = fields.find(x=>x.id===id);
+            alert(`${f.name}\nالسعر للساعة: ${f.price} ج.م\nالموقع: (${f.lat.toFixed(3)}, ${f.lon.toFixed(3)})`);
+            return;
+          }
+          // حجز تجريبي: نضيف حجز جديد للملعب في الوقت المحدد
+          const date = document.getElementById('date').value;
+          const time = document.getElementById('time').value;
+          const duration = parseFloat(document.getElementById('duration').value);
+          const endTime = (function(t,h){const [hh,mm]=t.split(':').map(Number);const dt=new Date(2000,0,1,hh,mm);dt.setMinutes(dt.getMinutes()+h*60);return dt.toTimeString().slice(0,5)})(time,duration);
+
+          const f = fields.find(x=>x.id===id);
+          f.bookings.push({date:date,start:time,end:endTime});
+          alert('تم حجز '+f.name+' بنجاح في '+date+' من '+time+' حتى '+endTime);
+          // بعد الحجز اعادة البحث تلقائيًا
+          document.getElementById('searchForm').dispatchEvent(new Event('submit',{cancelable:true, bubbles:true}));
+        });
+      });
+    }
+
+    // افتراضي: ضع التاريخ اليوم
+    (function setToday(){
+      const d = new Date();
+      const iso = d.toISOString().slice(0,10);
+      document.getElementById('date').value = iso;
+    })();
+  </script>
+</body>
+</html>
+
